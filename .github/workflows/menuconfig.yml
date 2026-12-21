@@ -41,8 +41,8 @@ jobs:
 
       - name: 克隆源码（chasey-dev rebase 25.12 分支）
         run: |
-          git clone --depth 1 -b 25.12 \
-            https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git openwrt
+          git clone --depth 1 -b openwrt-24.10-6.6 \
+            https://github.com/padavanonly/immortalwrt-mt798x-mtwifi.git openwrt
           cd openwrt && git log -1 --oneline
 
       - name: diy-part1（nikki feed + adguardhome 包）
@@ -54,6 +54,10 @@ jobs:
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+
+      - name: diy-part2（adguardhome-tk）
+        working-directory: openwrt
+        run: bash "$GITHUB_WORKSPACE/diy-part2.sh"
 
       - name: 导入种子配置并核对丢弃包
         working-directory: openwrt
