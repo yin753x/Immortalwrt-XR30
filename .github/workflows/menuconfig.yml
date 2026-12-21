@@ -36,17 +36,38 @@ jobs:
             python3-setuptools rsync swig unzip zlib1g-dev file wget curl \
             libelf-dev ccache
 
+      - name: 检出本仓库（XR30 补丁）
+        uses: actions/checkout@v7
+
       - name: 克隆源码（padavanonly mtwifi 分支）
         run: |
           git clone --depth 1 -b openwrt-25.12-flowoffload-mtwifi \
             https://github.com/padavanonly/immortalwrt-mt798x-mtwifi.git openwrt
           cd openwrt && git log -1 --oneline
 
+      - name: 打 XR30 NAND 设备补丁
+        run: bash patches/xr30/apply.sh "$GITHUB_WORKSPACE/openwrt"
+
+      - name: diy-part1（nikki feed + adguardhome 包）
+        working-directory: openwrt
+        run: bash "$GITHUB_WORKSPACE/diy-part1.sh"
+
       - name: 更新并安装 feeds
         working-directory: openwrt
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+
+      - name: 导入种子配置并核对丢弃包
+        working-directory: openwrt
+        run: |
+          cp "$GITHUB_WORKSPACE/configs/xr30.config" .config
+          make defconfig
+          echo "=== 被 defconfig 丢弃的包 ==="
+          grep "^CONFIG_PACKAGE_.*=y" "$GITHUB_WORKSPACE/configs/xr30.config" | while read -r line; do
+            grep -qx "$line" .config || echo "DROPPED: $line"
+          done
+          grep -E "CONFIG_TARGET.*DEVICE.*=y" .config
 
       # tmate 公共服务器 ssh.tmate.io 已于 2025-07 关停，默认设置不能用；改用 upterm 公共中继。
       # 仓库是公开的，必须 limit-access-to-actor，否则任何人看日志都能进终端。
