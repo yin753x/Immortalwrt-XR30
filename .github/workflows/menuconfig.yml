@@ -1,0 +1,73 @@
+name: XR30 menuconfig (tmate)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  menuconfig:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: 释放磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /usr/share/swift /usr/local/share/powershell \
+            /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+          df -h /
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3-setuptools rsync swig unzip zlib1g-dev file wget curl \
+            libelf-dev ccache
+
+      - name: 克隆源码（padavanonly mtwifi 分支）
+        run: |
+          git clone --depth 1 -b openwrt-25.12-flowoffload-mtwifi \
+            https://github.com/padavanonly/immortalwrt-mt798x-mtwifi.git openwrt
+          cd openwrt && git log -1 --oneline
+
+      - name: 更新并安装 feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 预选 XR30 (NAND, cmcc_rax3000m) 设备
+        working-directory: openwrt
+        run: |
+          cat > .config <<'EOF'
+          CONFIG_TARGET_mediatek=y
+          CONFIG_TARGET_mediatek_filogic=y
+          CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m=y
+          EOF
+          make defconfig
+          grep -E "CONFIG_TARGET.*DEVICE.*=y" .config
+
+      - name: tmate 远程终端（SSH 进去跑 make menuconfig）
+        uses: mxschmitt/action-tmate@v3
+        with:
+          limit-access-to-actor: true
+
+      - name: 保存 .config 与 diffconfig
+        if: always()
+        working-directory: openwrt
+        run: |
+          mkdir -p ../config-out
+          cp -v .config ../config-out/xr30.config || true
+          ./scripts/diffconfig.sh > ../config-out/xr30.diffconfig || true
+          grep -E "CONFIG_TARGET.*DEVICE.*=y" .config || true
+          grep -c "^CONFIG_PACKAGE_.*=y" .config || true
+
+      - name: 上传 config artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xr30-config
+          path: config-out/
+          if-no-files-found: warn
