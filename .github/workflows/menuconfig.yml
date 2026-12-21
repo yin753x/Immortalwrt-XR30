@@ -1,4 +1,4 @@
-name: XR30 menuconfig (tmate)
+name: XR30 menuconfig (upterm)
 
 on:
   workflow_dispatch:
@@ -11,6 +11,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
+      - name: 检查 GitHub SSH 公钥（没有就先加，免得白跑 feeds）
+        run: |
+          keys=$(curl -fsSL "https://api.github.com/users/${{ github.actor }}/keys" || echo '[]')
+          count=$(printf '%s' "$keys" | grep -c '"key"' || true)
+          echo "actor=${{ github.actor }} registered SSH keys: $count"
+          if [ "$count" -eq 0 ]; then
+            echo "::error::${{ github.actor }} 没有注册 SSH 公钥。请在本机 ssh-keygen -t ed25519，把 ~/.ssh/id_ed25519.pub 加到 GitHub Settings > SSH and GPG keys，再重新 Run。"
+            exit 1
+          fi
+
       - name: 释放磁盘空间
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
@@ -38,10 +48,14 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: tmate 远程终端（SSH 进去跑 make menuconfig）
-        uses: mxschmitt/action-tmate@v3
+      # tmate 公共服务器 ssh.tmate.io 已于 2025-07 关停，默认设置不能用；改用 upterm 公共中继。
+      # 仓库是公开的，必须 limit-access-to-actor，否则任何人看日志都能进终端。
+      - name: upterm 远程终端（SSH 进去跑 make menuconfig，选完 exit）
+        uses: owenthereal/action-upterm@v2
+        timeout-minutes: 120
         with:
-          limit-access-to-actor: false
+          limit-access-to-actor: true
+          wait-timeout-minutes: 30
 
       - name: 保存 .config 与 diffconfig
         if: always()
@@ -55,7 +69,7 @@ jobs:
 
       - name: 上传 config artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: xr30-config
           path: config-out/
