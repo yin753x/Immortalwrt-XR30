@@ -38,21 +38,10 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: 预选 XR30 (NAND, cmcc_rax3000m) 设备
-        working-directory: openwrt
-        run: |
-          cat > .config <<'EOF'
-          CONFIG_TARGET_mediatek=y
-          CONFIG_TARGET_mediatek_filogic=y
-          CONFIG_TARGET_mediatek_filogic_DEVICE_cmcc_rax3000m=y
-          EOF
-          make defconfig
-          grep -E "CONFIG_TARGET.*DEVICE.*=y" .config
-
       - name: tmate 远程终端（SSH 进去跑 make menuconfig）
         uses: mxschmitt/action-tmate@v3
         with:
-          limit-access-to-actor: true
+          limit-access-to-actor: false
 
       - name: 保存 .config 与 diffconfig
         if: always()
