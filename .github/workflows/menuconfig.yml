@@ -39,14 +39,11 @@ jobs:
       - name: 检出本仓库（XR30 补丁）
         uses: actions/checkout@v7
 
-      - name: 克隆源码（padavanonly mtwifi 分支）
+      - name: 克隆源码（chasey-dev rebase 25.12 分支）
         run: |
-          git clone --depth 1 -b openwrt-25.12-flowoffload-mtwifi \
-            https://github.com/padavanonly/immortalwrt-mt798x-mtwifi.git openwrt
+          git clone --depth 1 -b 25.12 \
+            https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git openwrt
           cd openwrt && git log -1 --oneline
-
-      - name: 打 XR30 NAND 设备补丁
-        run: bash patches/xr30/apply.sh "$GITHUB_WORKSPACE/openwrt"
 
       - name: diy-part1（nikki feed + adguardhome 包）
         working-directory: openwrt
