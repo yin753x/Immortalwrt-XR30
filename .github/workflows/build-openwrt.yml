@@ -1,4 +1,4 @@
-name: Build ImmortalWrt
+name: Build XR30 ImmortalWrt
 
 on:
   workflow_dispatch:
@@ -74,6 +74,15 @@ jobs:
         run: |
           make download -j"$(nproc)"
           find dl -size -1024c -exec rm -f {} \; || true
+
+      - name: 核对 dl 缓存完整性（清 go-mod-cache）
+        working-directory: openwrt
+        run: |
+          if [ -d dl/go-mod-cache ]; then
+            echo "清理 dl/go-mod-cache（$(du -sh dl/go-mod-cache | cut -f1)）"
+            rm -rf dl/go-mod-cache
+          fi
+          find dl -size -1024c -delete || true
 
       - name: 编译固件
         working-directory: openwrt
