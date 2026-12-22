@@ -176,6 +176,4 @@ jobs:
           TAG="XR30-24.10-$(TZ='Asia/Shanghai' date +'%Y.%m.%d-%H%M')-${{ github.run_number }}"
           gh release create "$TAG" firmware/* \
             --title "ImmortalWrt XR30 $TAG" \
-            --notes "CMCC XR30 NAND (MTK U-Boot layout), padavanonly 24.10-6.6, nikki + adguardhome + lpac(pcscd/ccid) + zram-swap."
-```[cite: 4, 7, 8, 9]
-
+            --notes "CMCC XR30 NAND (MTK U-Boot layout), padavanonly 24.10-6.6, nikki (mihomo-meta) + adguardhome-tk + lpac (pcscd/ccid) + zram-swap."
