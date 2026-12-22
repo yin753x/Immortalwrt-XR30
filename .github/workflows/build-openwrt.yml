@@ -1,7 +1,12 @@
-name: Build XR30 ImmortalWrt
+name: Build ImmortalWrt
 
 on:
   workflow_dispatch:
+    inputs:
+      reset_cache:
+        description: "勾选后使用本次 run_id 生成全新缓存键，跳过旧 dl/ccache 回退"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,43 +34,48 @@ jobs:
             python3-setuptools rsync swig unzip zlib1g-dev file wget curl \
             libelf-dev ccache
 
-      - name: 克隆源码（padavanonly 24.10-6.6）
+      - name: 克隆源代码
         run: |
           git clone --depth 1 -b openwrt-24.10-6.6 \
             https://github.com/padavanonly/immortalwrt-mt798x-mtwifi.git openwrt
           cd openwrt && git log -1 --oneline
 
-      - name: 缓存 dl 与 ccache
+      - name: 缓存源码包
         uses: actions/cache@v6
         with:
-          path: |
-            openwrt/dl
-            ~/.ccache
-          key: xr30-24.10-${{ hashFiles('configs/xr30.config') }}
-          restore-keys: xr30-24.10-
+          path: openwrt/dl
+          key: xr30-dl-${{ inputs.reset_cache && github.run_id \vert{}\vert{} 'v2' }}-${{ hashFiles('configs/xr30.config', 'diy-part1.sh', 'diy-part2.sh', '.github/workflows/build-openwrt.yml') }}
+          restore-keys: ${{ inputs.reset_cache && '' || 'xr30-dl-v2-' }}
 
-      - name: diy-part1（nikki feed + adguardhome 包）
+      - name: 缓存编译器
+        uses: actions/cache@v6
+        with:
+          path: ~/.ccache
+          key: xr30-ccache-${{ inputs.reset_cache && github.run_id \vert{}\vert{} 'v2' }}-aarch64_cortex-a53-gcc13-${{ hashFiles('configs/xr30.config', '.github/workflows/build-openwrt.yml') }}
+          restore-keys: ${{ inputs.reset_cache && '' || 'xr30-ccache-v2-aarch64_cortex-a53-gcc13-' }}
+
+      - name: 应用diy-part1
         working-directory: openwrt
         run: bash "$GITHUB_WORKSPACE/diy-part1.sh"
 
-      - name: 更新并安装 feeds
+      - name: 更新安装 feeds
         working-directory: openwrt
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: diy-part2（adguardhome-tk，feeds 之后）
+      - name: 应用diy-part2
         working-directory: openwrt
         run: bash "$GITHUB_WORKSPACE/diy-part2.sh"
 
-      - name: 导入配置并校验关键包
+      - name: 导入配置并校验
         working-directory: openwrt
         run: |
           cp "$GITHUB_WORKSPACE/configs/xr30.config" .config
           make defconfig
           grep -E "CONFIG_TARGET.*DEVICE.*=y" .config
-          for pkg in luci-app-nikki luci-app-adguardhome-tk luci-app-mtwifi-cfg luci-theme-argon lpac; do
-            grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: $pkg 不在最终.config 中"; exit 1; }
+          for pkg in luci-app-nikki nikki mihomo-meta luci-app-adguardhome-tk luci-app-mtwifi-cfg luci-theme-argon lpac pcscd ccid zram-swap; do
+            grep -q "^CONFIG_PACKAGE_${pkg}=y" .config \vert{}\vert{} { echo "ERROR: $pkg 不在最终.config 中"; exit 1; }
             echo "OK: $pkg"
           done
 
@@ -73,30 +83,83 @@ jobs:
         working-directory: openwrt
         run: |
           make download -j"$(nproc)"
-          find dl -size -1024c -exec rm -f {} \; || true
-
-      - name: 核对 dl 缓存完整性（清 go-mod-cache）
-        working-directory: openwrt
-        run: |
-          if [ -d dl/go-mod-cache ]; then
-            echo "清理 dl/go-mod-cache（$(du -sh dl/go-mod-cache | cut -f1)）"
-            rm -rf dl/go-mod-cache
-          fi
           find dl -size -1024c -delete || true
 
       - name: 编译固件
         working-directory: openwrt
         timeout-minutes: 300
         run: |
-          if ! make -j3; then
-            echo "多线程编译失败，单线程抓取错误（限时 30 分钟）..."
-            timeout 1800 make -j1 V=s 2>&1 | tee build_error.log || true
-            echo "### 编译失败核心日志（最后 80 行）" >> "$GITHUB_STEP_SUMMARY"
-            echo '```text' >> "$GITHUB_STEP_SUMMARY"
-            tail -n 80 build_error.log >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            exit 1
+          set -o pipefail
+          if make -j3; then
+            echo "make -j3 succeeded"
+          else
+            echo "::warning::make -j3 failed, running single-thread V=s (30m cap) for diagnostics/recovery"
+            set +e
+            timeout 1800 make -j1 V=s 2>&1 | tee build_error.log
+            rc=$?
+            set -e
+
+            {
+              echo "### 编译兜底诊断（V=s exit=$rc）"
+              echo '```text'
+              tail -n 80 build_error.log || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            if [ "$rc" -eq 124 ]; then
+              echo "::error::make -j1 V=s timed out after 1800s"
+              exit 124
+            fi
+
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::make -j1 V=s failed with exit code $rc"
+              exit "$rc"
+            fi
+
+            compgen -G "bin/targets/mediatek/filogic/*xr30*" > /dev/null || {
+              echo "::error::V=s exited 0 but no xr30 image found under bin/targets/mediatek/filogic/"
+              exit 1
+            }
           fi
+
+      - name: 缓存管理
+        # 清理 dl 旧归档与控制 ccache 大小
+        if: always()
+        working-directory: openwrt
+        run: |
+          find dl -maxdepth 3 \( -name '*.tmp' -o -name '*.aria2' -o -size -1024c \) -delete 2>/dev/null || true
+
+          python3 - <<'PYEOF'
+          import os, re, collections
+          dl = 'dl'
+          if not os.path.isdir(dl):
+              raise SystemExit(0)
+          groups = collections.defaultdict(list)
+          for name in os.listdir(dl):
+              path = os.path.join(dl, name)
+              if not os.path.isfile(path):
+                  continue
+              m = re.match(r'^([A-Za-z0-9_+.-]+?)[-_v]?[0-9]+(?:\.[0-9A-Za-z_-]+)*\.(?:tar\.\w+|tgz|tbz2|txz|zip|crate)$', name)
+              if not m:
+                  continue
+              groups[m.group(1)].append((os.path.getmtime(path), path))
+          removed = 0
+          for prefix, items in groups.items():
+              if len(items) <= 2:
+                  continue
+              items.sort(key=lambda x: x[0], reverse=True)
+              for _, path in items[2:]:
+                  os.remove(path)
+                  removed += 1
+          print(f'Pruned {removed} old archive(s) in dl/')
+          PYEOF
+
+          if command -v ccache >/dev/null 2>&1; then
+            ccache -M 2G || true
+            ccache -s || true
+          fi
+
+          du -sh dl ~/.ccache 2>/dev/null || true
 
       - name: 整理固件
         run: |
@@ -113,4 +176,6 @@ jobs:
           TAG="XR30-24.10-$(TZ='Asia/Shanghai' date +'%Y.%m.%d-%H%M')-${{ github.run_number }}"
           gh release create "$TAG" firmware/* \
             --title "ImmortalWrt XR30 $TAG" \
-            --notes "CMCC XR30 NAND (MTK U-Boot layout), padavanonly 24.10-6.6, nikki + adguardhome."
+            --notes "CMCC XR30 NAND (MTK U-Boot layout), padavanonly 24.10-6.6, nikki + adguardhome + lpac(pcscd/ccid) + zram-swap."
+```[cite: 4, 7, 8, 9]
+
