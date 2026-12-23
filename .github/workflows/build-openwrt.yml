@@ -44,15 +44,15 @@ jobs:
         uses: actions/cache@v6
         with:
           path: openwrt/dl
-          key: xr30-dl-${{ inputs.reset_cache && github.run_id \vert{}\vert{} 'v2' }}-${{ hashFiles('configs/xr30.config', 'diy-part1.sh', 'diy-part2.sh', '.github/workflows/build-openwrt.yml') }}
-          restore-keys: ${{ inputs.reset_cache && '' || 'xr30-dl-v2-' }}
+          key: xr30-dl-${{ inputs.reset_cache && github.run_id || 'v2' }}-${{ hashFiles('configs/xr30.config', 'diy-part1.sh', 'diy-part2.sh', '.github/workflows/build-openwrt.yml') }}
+          restore-keys: ${{ !inputs.reset_cache && 'xr30-dl-v2-' || '' }}
 
       - name: 缓存编译器
         uses: actions/cache@v6
         with:
           path: ~/.ccache
-          key: xr30-ccache-${{ inputs.reset_cache && github.run_id \vert{}\vert{} 'v2' }}-aarch64_cortex-a53-gcc13-${{ hashFiles('configs/xr30.config', '.github/workflows/build-openwrt.yml') }}
-          restore-keys: ${{ inputs.reset_cache && '' || 'xr30-ccache-v2-aarch64_cortex-a53-gcc13-' }}
+          key: xr30-ccache-${{ inputs.reset_cache && github.run_id || 'v2' }}-aarch64_cortex-a53-gcc13-${{ hashFiles('configs/xr30.config', '.github/workflows/build-openwrt.yml') }}
+          restore-keys: ${{ !inputs.reset_cache && 'xr30-ccache-v2-aarch64_cortex-a53-gcc13-' || '' }}
 
       - name: 应用diy-part1
         working-directory: openwrt
@@ -75,7 +75,7 @@ jobs:
           make defconfig
           grep -E "CONFIG_TARGET.*DEVICE.*=y" .config
           for pkg in luci-app-nikki nikki mihomo-meta luci-app-adguardhome-tk luci-app-mtwifi-cfg luci-theme-argon lpac pcscd ccid zram-swap; do
-            grep -q "^CONFIG_PACKAGE_${pkg}=y" .config \vert{}\vert{} { echo "ERROR: $pkg 不在最终.config 中"; exit 1; }
+            grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: $pkg 不在最终.config 中"; exit 1; }
             echo "OK: $pkg"
           done
 
@@ -177,3 +177,13 @@ jobs:
           gh release create "$TAG" firmware/* \
             --title "ImmortalWrt XR30 $TAG" \
             --notes "CMCC XR30 NAND (MTK U-Boot layout), padavanonly 24.10-6.6, nikki (mihomo-meta) + adguardhome-tk + lpac (pcscd/ccid) + zram-swap."
+
+      - name: 清理旧 Release（保留最近 3 个）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName,isDraft \
+            --jq '[.[] | select(.isDraft==false and (.tagName | startswith("XR30-24.10-"))) | .tagName] | .[3:][]' | \
+          while read -r tag; do
+            [ -n "$tag" ] && gh release delete "$tag" --yes --cleanup-tag || true
+          done || true
