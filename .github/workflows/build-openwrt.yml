@@ -74,7 +74,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/configs/xr30.config" .config
           make defconfig
           grep -E "CONFIG_TARGET.*DEVICE.*=y" .config
-          for pkg in luci-app-nikki nikki mihomo-meta luci-app-adguardhome-tk luci-app-mtwifi-cfg luci-theme-argon lpac pcscd ccid zram-swap; do
+          for pkg in luci-app-nikki nikki mihomo-meta luci-app-mtwifi-cfg luci-theme-argon lpac pcscd ccid zram-swap; do
             grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || { echo "ERROR: $pkg 不在最终.config 中"; exit 1; }
             echo "OK: $pkg"
           done
@@ -176,7 +176,7 @@ jobs:
           TAG="XR30-24.10-$(TZ='Asia/Shanghai' date +'%Y.%m.%d-%H%M')-${{ github.run_number }}"
           gh release create "$TAG" firmware/* \
             --title "ImmortalWrt XR30 $TAG" \
-            --notes "CMCC XR30 NAND (MTK U-Boot layout), padavanonly 24.10-6.6, nikki (mihomo-meta) + adguardhome-tk + lpac (pcscd/ccid) + zram-swap."
+            --notes "CMCC XR30 NAND (MTK U-Boot layout), padavanonly 24.10-6.6, nikki (mihomo-meta) + lpac (pcscd/ccid) + zram-swap."
 
       - name: 清理旧 Release（保留最近 3 个）
         env:
