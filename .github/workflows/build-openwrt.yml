@@ -178,7 +178,7 @@ jobs:
             --title "ImmortalWrt XR30 $TAG" \
             --notes "CMCC XR30 NAND (MTK U-Boot layout), padavanonly 24.10-6.6, nikki (mihomo-meta) + lpac (pcscd/ccid) + zram-swap."
 
-      - name: 清理旧 Release（保留最近 3 个）
+      - name: 清理旧 Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
